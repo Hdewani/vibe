@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["bom1"],
+  "env": {
+    "SOURCE_TIMEOUT_MS": "7000",
+    "MAX_CONCURRENT_SOURCE_REQUESTS": "10"
+  }
+}

@@ -1,0 +1,249 @@
+// ---------------------------------------------------------------------------
+// Vibe — PostgreSQL schema.
+//
+// The MVP ships with a JSON-file store (src/lib/store) so it runs with zero
+// infrastructure. This schema is the production target: set DATABASE_URL,
+// run `npx prisma migrate dev`, and reimplement src/lib/store against the
+// generated client. No other module changes — every call site already goes
+// through that one interface.
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String?  @unique
+  createdAt DateTime @default(now())
+
+  profile      UserProfile?
+  searches     Search[]
+  wishlist     Wishlist[]
+  clickEvents  ClickEvent[]
+  purchases    PurchaseEvent[]
+}
+
+model UserProfile {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gender              String?
+  ageRange            String?
+  preferredCategories String[]
+  typicalBudget       Int?
+  styles              String[]
+  preferredBrands     String[]
+  avoidBrands         String[]
+  avoidColors         String[]
+  priceMin            Int?
+  priceMax            Int?
+  sizeTop             String?
+  sizeBottom          String?
+  sizeShoe            String?
+  updatedAt           DateTime @updatedAt
+}
+
+model Search {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  query      String
+  resultCount Int
+  latencyMs  Int
+  createdAt  DateTime @default(now())
+
+  intent          SearchIntent?
+  recommendations Recommendation[]
+  clickEvents     ClickEvent[]
+
+  @@index([createdAt])
+}
+
+model SearchIntent {
+  id             String   @id @default(cuid())
+  searchId       String   @unique
+  search         Search   @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  domain         String
+  mode           String
+  destination    String?
+  travelMonths   String[]
+  season         String?
+  occasion       String?
+  gender         String?
+  size           String?
+  budgetPerItem  Int?
+  budgetPerOutfit Int?
+  budgetTotal    Int?
+  currency       String   @default("INR")
+  styles         String[]
+  colors         String[]
+  avoidColors    String[]
+  weatherProfile Json?
+  slots          Json
+  parsedBy       String
+  confidence     Float
+}
+
+model Brand {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  host      String?
+  tier      String?
+  createdAt DateTime @default(now())
+
+  products Product[]
+}
+
+model ProductSource {
+  id        String   @id @default(cuid())
+  sourceId  String   @unique // e.g. "shopify_d2c", "myntra"
+  label     String
+  origin    String   // merchant_api | affiliate_feed | search_api | demo
+  enabled   Boolean  @default(true)
+
+  products  Product[]
+  snapshots ProductSnapshot[]
+}
+
+model Product {
+  id              String   @id @default(cuid())
+  externalId      String   // stable id within the source
+  sourceId        String
+  source          ProductSource @relation(fields: [sourceId], references: [id])
+  brandId         String?
+  brand           Brand?   @relation(fields: [brandId], references: [id])
+
+  title           String
+  images          String[]
+  price           Int
+  mrp             Int?
+  discountPercent Int?
+  currency        String   @default("INR")
+  productUrl      String
+  affiliateUrl    String?
+  category        String?
+  slot            String?
+  colors          String[]
+  sizes           String[]
+  sizesInStock    String[]
+  rating          Float?
+  reviewCount     Int?
+  availability    String   @default("unknown")
+  shippingInfo    String?
+  description     String?
+  tags            String[]
+  lastCheckedAt   DateTime
+
+  snapshots       ProductSnapshot[]
+  priceHistory    PriceHistory[]
+  wishlistEntries Wishlist[]
+  recommendations Recommendation[]
+  sponsorships    SponsoredListing[]
+  clickEvents     ClickEvent[]
+  purchases       PurchaseEvent[]
+
+  @@unique([sourceId, externalId])
+  @@index([slot])
+  @@index([price])
+}
+
+/// Full point-in-time capture of what a source returned.
+model ProductSnapshot {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sourceId     String
+  source       ProductSource @relation(fields: [sourceId], references: [id])
+  payload      Json
+  capturedAt   DateTime @default(now())
+
+  @@index([productId, capturedAt])
+}
+
+/// Narrow time series used for "₹300 cheaper than 7 days ago" and alerts.
+model PriceHistory {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  price        Int
+  currency     String   @default("INR")
+  availability String
+  checkedAt    DateTime @default(now())
+
+  @@index([productId, checkedAt])
+}
+
+model Wishlist {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  notifyOnPriceDrop  Boolean  @default(false)
+  priceWhenAdded     Int
+  addedAt            DateTime @default(now())
+
+  @@unique([userId, productId])
+}
+
+model Recommendation {
+  id          String  @id @default(cuid())
+  searchId    String
+  search      Search  @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  matchScore  Int
+  components  Json
+  explanation String
+  position    Int
+  listing     String  @default("ORGANIC")
+
+  @@index([searchId, position])
+}
+
+model SponsoredListing {
+  id          String    @id @default(cuid())
+  sponsorId   String
+  sponsorName String
+  productId   String?
+  product     Product?  @relation(fields: [productId], references: [id], onDelete: SetNull)
+  brandMatch  String?
+  keywordMatch String?
+  activeFrom  DateTime  @default(now())
+  activeUntil DateTime?
+
+  @@index([activeUntil])
+}
+
+model ClickEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  searchId  String?
+  search    Search?  @relation(fields: [searchId], references: [id], onDelete: SetNull)
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  listing   String   @default("ORGANIC")
+  position  Int?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model PurchaseEvent {
+  id             String   @id @default(cuid())
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  productId      String?
+  product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  affiliateOrderId String?
+  amount         Int?
+  currency       String   @default("INR")
+  confirmedAt    DateTime @default(now())
+}

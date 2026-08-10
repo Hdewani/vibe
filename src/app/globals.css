@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', 'Hoefler Text', Palatino, Georgia, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply bg-paper-warm text-ink font-sans antialiased;
+    font-feature-settings: 'kern' 1, 'liga' 1;
+  }
+  ::selection {
+    background: theme('colors.accent.soft');
+  }
+  :focus-visible {
+    outline: 2px solid theme('colors.accent.DEFAULT');
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+@layer components {
+  .vibe-card {
+    @apply rounded-card bg-paper border border-paper-line shadow-card transition-all duration-300;
+  }
+  .vibe-card-hover {
+    @apply hover:shadow-lift hover:-translate-y-0.5;
+  }
+  .vibe-chip {
+    @apply inline-flex items-center gap-1.5 rounded-pill border border-paper-line bg-paper px-3.5 py-2
+           text-[13px] font-medium text-ink-soft transition-colors hover:border-ink/25 hover:text-ink;
+  }
+  .vibe-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mute;
+  }
+  .vibe-skeleton {
+    background: linear-gradient(90deg, #f0eeea 0%, #f7f5f2 40%, #f0eeea 80%);
+    background-size: 500px 100%;
+    @apply animate-shimmer;
+  }
+}
+
+/* Hide scrollbars on horizontal rails without losing scrollability. */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
