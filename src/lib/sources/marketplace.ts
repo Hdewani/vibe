@@ -93,6 +93,10 @@ function hitToProduct(hit: SearchHit, spec: MarketplaceSpec, query: ProductSearc
     // A search index cannot confirm live stock. Say so rather than guess.
     availability: 'unknown',
     shippingInfo: hit.availability,
+    // Shopping providers sometimes return a delivery string ("Free delivery by
+    // Tue, 12 Aug"). We pass it through verbatim when present and leave it
+    // undefined otherwise — the comparison table then shows "Not published".
+    deliveryEstimate: hit.availability && /deliver|shipping|days?|by\s/i.test(hit.availability) ? hit.availability : undefined,
     description: hit.snippet ? excerpt(hit.snippet, 220) : undefined,
     lastCheckedAt: nowIso(),
     dataOrigin: 'search_api',

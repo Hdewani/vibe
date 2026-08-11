@@ -8,8 +8,12 @@ import { ProductCard, ProductCardSkeleton } from '@/components/ProductCard';
 import { ProductModal } from '@/components/ProductModal';
 import { ConversationLog, NoticeList, RefineBar, ResultsHeader, ShortfallNotice, StreamStatus } from '@/components/ResultsChrome';
 import { WishlistDrawer } from '@/components/WishlistDrawer';
+import { CompareModal, CompareTray } from '@/components/Compare';
+import { OfferBanner, OfferDrawer, OfferStrip, type DecoratedOffer } from '@/components/offers';
 import {
   addWishlist,
+  fetchContextualOffer,
+  fetchOffers,
   fetchProfile,
   fetchWishlist,
   getUserId,
@@ -21,6 +25,15 @@ import {
 import type { Outfit, PipelineEvent, Product, SearchSummary, ShoppingIntent, SourceOutcome, WishlistEntry } from '@/lib/types';
 
 type Message = { role: 'user' | 'vibe'; text: string };
+
+const TRENDING = [
+  { label: 'Wedding Guest', query: 'Wedding guest outfit under ₹5,000' },
+  { label: 'Switzerland Trip', query: "I'm going to Switzerland in September and October, 3 stylish outfits under ₹3,000 each" },
+  { label: 'Date Night', query: 'Date night outfit under ₹3,000' },
+  { label: 'Office Wardrobe', query: 'Minimal workwear wardrobe under ₹10,000' },
+  { label: 'Oily Skin', query: 'Skincare routine for oily skin under ₹2,500' },
+  { label: 'Gym Kit', query: 'Gym outfits under ₹3,000' },
+];
 
 export default function Home() {
   const [query, setQuery] = useState('');
@@ -45,6 +58,14 @@ export default function Home() {
   const [wishlistOpen, setWishlistOpen] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
+  const [compare, setCompare] = useState<Product[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+
+  const [homeOffer, setHomeOffer] = useState<DecoratedOffer | null>(null);
+  const [resultsOffer, setResultsOffer] = useState<DecoratedOffer | null>(null);
+  const [allOffers, setAllOffers] = useState<DecoratedOffer[]>([]);
+  const [offersOpen, setOffersOpen] = useState(false);
+
   const abortRef = useRef<AbortController>();
   const started = Boolean(summary || busy || products.length);
 
@@ -55,6 +76,10 @@ export default function Home() {
   useEffect(() => {
     getUserId();
     reloadWishlist();
+    void fetchOffers('homepage').then((r) => {
+      setHomeOffer(r.featured);
+      setAllOffers(r.available);
+    });
     void fetchProfile().then((profile) => {
       if (!profile && typeof window !== 'undefined' && !window.localStorage.getItem('vibe.onboardingSkipped')) {
         setShowOnboarding(true);
@@ -63,6 +88,7 @@ export default function Home() {
   }, [reloadWishlist]);
 
   const wishlistIds = useMemo(() => new Set(wishlist.map((w) => w.product.id)), [wishlist]);
+  const compareIds = useMemo(() => new Set(compare.map((p) => p.id)), [compare]);
 
   const runSearch = useCallback(
     async (q: string) => {
@@ -79,6 +105,7 @@ export default function Home() {
       setOutcomes([]);
       setNotices([]);
       setQueries([]);
+      setResultsOffer(null);
       setStatus('Understanding what you are looking for…');
       setMessages((m) => [...m, { role: 'user', text: q }]);
 
@@ -102,6 +129,9 @@ export default function Home() {
               break;
             case 'outfits':
               setOutfits(event.outfits);
+              break;
+            case 'offer':
+              setResultsOffer(event.offer as DecoratedOffer | null);
               break;
             case 'summary':
               setSummary(event.summary);
@@ -131,6 +161,14 @@ export default function Home() {
     },
     [organicOnly, onlyD2C],
   );
+
+  // Once intent is known, re-pick the promotion so it actually fits the search.
+  useEffect(() => {
+    if (!intent) return;
+    void fetchContextualOffer(intent, 'results').then((o) => {
+      if (o) setResultsOffer(o as DecoratedOffer);
+    });
+  }, [intent]);
 
   const refine = useCallback(
     async (message: string) => {
@@ -171,6 +209,14 @@ export default function Home() {
     [wishlistIds, reloadWishlist, summary?.searchId],
   );
 
+  const toggleCompare = useCallback((product: Product) => {
+    setCompare((prev) => {
+      if (prev.some((p) => p.id === product.id)) return prev.filter((p) => p.id !== product.id);
+      if (prev.length >= 4) return prev;
+      return [...prev, product];
+    });
+  }, []);
+
   const visibleProducts = useMemo(() => {
     let list = products;
     if (organicOnly) list = list.filter((p) => p.listing !== 'SPONSORED');
@@ -182,32 +228,77 @@ export default function Home() {
 
   return (
     <div className="min-h-screen">
-      <TopBar wishlistCount={wishlist.length} onOpenWishlist={() => setWishlistOpen(true)} onHome={() => window.location.reload()} showHome={started} />
+      <TopBar
+        wishlistCount={wishlist.length}
+        offerCount={allOffers.length}
+        onOpenWishlist={() => setWishlistOpen(true)}
+        onOpenOffers={() => setOffersOpen(true)}
+        onHome={() => window.location.reload()}
+        showHome={started}
+      />
 
-      <main className={`mx-auto w-full max-w-6xl px-4 sm:px-6 ${started ? 'pb-24 pt-6' : 'pb-24 pt-10 sm:pt-20'}`}>
+      <main className={`relative mx-auto w-full max-w-6xl px-4 sm:px-6 ${started ? 'pb-32 pt-6' : 'pb-32 pt-10 sm:pt-16'}`}>
         {!started ? (
-          <section className="mx-auto max-w-2xl text-center">
-            <p className="vibe-label animate-fade-in">Shop by intent. Not by platform.</p>
-            <h1 className="mt-4 font-display text-[42px] leading-[1.05] text-ink animate-fade-up sm:text-[64px]">
-              What&rsquo;s your vibe?
-            </h1>
-            <p className="mx-auto mt-4 max-w-lg text-[16px] leading-relaxed text-ink-mute animate-fade-up sm:text-[17px]">
-              Tell us what you&rsquo;re looking for. We&rsquo;ll find it across the internet.
+          <>
+            <div className="pointer-events-none absolute inset-x-0 -top-24 h-[560px] bg-hero-wash" aria-hidden />
+
+            <section className="relative mx-auto max-w-2xl text-center">
+              <p className="vibe-label animate-fade-in">Shop by intent. Not by platform.</p>
+              <h1 className="mt-5 font-display text-hero text-ink animate-fade-up">What&rsquo;s your vibe?</h1>
+              <p className="mx-auto mt-5 max-w-lg text-[16.5px] leading-relaxed text-ink-mute animate-fade-up sm:text-[17.5px]">
+                Tell us what you&rsquo;re looking for. We&rsquo;ll find it across the internet, compare where to buy it,
+                and get you the best legitimate price.
+              </p>
+
+              <div className="mt-9 animate-fade-up">
+                <SearchBox onSubmit={runSearch} busy={busy} />
+              </div>
+
+              <div className="mt-8 animate-fade-up">
+                <ExampleChips onPick={runSearch} />
+              </div>
+            </section>
+
+            {homeOffer ? (
+              <section className="mx-auto mt-12 max-w-3xl">
+                <OfferBanner
+                  offer={homeOffer}
+                  onShop={() => document.querySelector<HTMLTextAreaElement>('textarea')?.focus()}
+                />
+              </section>
+            ) : null}
+
+            <section className="mx-auto mt-12 max-w-3xl text-center">
+              <p className="vibe-label mb-4">Trending vibes</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {TRENDING.map((t) => (
+                  <button key={t.label} type="button" onClick={() => runSearch(t.query)} className="vibe-chip">
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="mx-auto mt-16 max-w-4xl">
+              <div className="vibe-rule mb-10" />
+              <div className="grid gap-8 text-center sm:grid-cols-3">
+                {[
+                  { title: 'Find', body: 'Vibe searches real Indian merchants — never a made-up catalogue.' },
+                  { title: 'Compare', body: 'Not just products. Where to buy them, with delivery, returns and trust.' },
+                  { title: 'Decide', body: 'One clear recommendation, the reasoning behind it, and the best verified price.' },
+                ].map((f) => (
+                  <div key={f.title}>
+                    <h3 className="font-display text-[21px] text-ink">{f.title}</h3>
+                    <p className="mt-2 text-[13.5px] leading-relaxed text-ink-mute">{f.body}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <p className="mx-auto mt-14 max-w-md text-center text-[12.5px] leading-relaxed text-ink-faint">
+              Vibe never sells anything itself, and never invents a product, price, stock level or offer.
             </p>
-
-            <div className="mt-9 animate-fade-up">
-              <SearchBox onSubmit={runSearch} busy={busy} />
-            </div>
-
-            <div className="mt-8 animate-fade-up">
-              <ExampleChips onPick={runSearch} />
-            </div>
-
-            <p className="mx-auto mt-10 max-w-md text-[12.5px] leading-relaxed text-ink-faint">
-              Vibe searches real Indian merchants and shows real prices and links. It never sells anything itself, and
-              never invents a product, price or stock level.
-            </p>
-          </section>
+          </>
         ) : (
           <div className="space-y-7">
             <SearchBox onSubmit={runSearch} busy={busy} compact initialValue={query} />
@@ -231,11 +322,13 @@ export default function Home() {
               />
             ) : null}
 
+            {resultsOffer && summary ? <OfferStrip offer={resultsOffer} source="results" /> : null}
+
             {summary ? <ShortfallNotice summary={summary} onRelax={refine} /> : null}
 
             {outfits.length ? (
               <section className="space-y-5">
-                <h2 className="font-display text-[24px] text-ink sm:text-[28px]">Complete looks</h2>
+                <h2 className="font-display text-title text-ink">Complete looks</h2>
                 {outfits.map((outfit, i) => (
                   <OutfitCard
                     key={outfit.id}
@@ -255,9 +348,11 @@ export default function Home() {
 
             <section className="space-y-4">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <h2 className="font-display text-[24px] text-ink sm:text-[28px]">Best matches</h2>
+                <h2 className="font-display text-title text-ink">Best matches</h2>
                 {visibleProducts.length ? (
-                  <p className="text-[13px] text-ink-mute">{visibleProducts.length} products, ranked by Vibe Match</p>
+                  <p className="text-[13px] text-ink-mute">
+                    {visibleProducts.length} products, ranked by Vibe Match · tick the compare icon on any card
+                  </p>
                 ) : null}
               </div>
 
@@ -276,6 +371,8 @@ export default function Home() {
                       onOpen={setSelected}
                       onWishlist={toggleWishlist}
                       wishlisted={wishlistIds.has(product.id)}
+                      onCompare={toggleCompare}
+                      comparing={compareIds.has(product.id)}
                     />
                   ))}
                 </div>
@@ -299,7 +396,6 @@ export default function Home() {
         onClose={() => setSelected(null)}
         onWishlist={toggleWishlist}
         wishlisted={selected ? wishlistIds.has(selected.id) : false}
-        history={selected ? (wishlist.find((w) => w.product.id === selected.id) as unknown as { history?: never })?.history : undefined}
         searchId={summary?.searchId}
       />
 
@@ -317,6 +413,28 @@ export default function Home() {
         }}
         onReload={reloadWishlist}
       />
+
+      <OfferDrawer open={offersOpen} offers={allOffers} onClose={() => setOffersOpen(false)} />
+
+      {!compareOpen ? (
+        <CompareTray
+          products={compare}
+          onRemove={(id) => setCompare((prev) => prev.filter((p) => p.id !== id))}
+          onClear={() => setCompare([])}
+          onOpen={() => setCompareOpen(true)}
+        />
+      ) : null}
+
+      {compareOpen ? (
+        <CompareModal
+          products={compare}
+          onClose={() => setCompareOpen(false)}
+          onOpenProduct={(p) => {
+            setCompareOpen(false);
+            setSelected(p);
+          }}
+        />
+      ) : null}
 
       {showOnboarding ? (
         <Onboarding
@@ -345,23 +463,39 @@ function defaultChips(intent?: ShoppingIntent): string[] {
 
 function TopBar({
   wishlistCount,
+  offerCount,
   onOpenWishlist,
+  onOpenOffers,
   onHome,
   showHome,
 }: {
   wishlistCount: number;
+  offerCount: number;
   onOpenWishlist: () => void;
+  onOpenOffers: () => void;
   onHome: () => void;
   showHome: boolean;
 }) {
   return (
-    <div className="sticky top-0 z-30 border-b border-paper-line/70 bg-paper-warm/85 backdrop-blur">
+    <div className="sticky top-0 z-30 border-b border-paper-line/70 bg-paper-warm/80 backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3.5 sm:px-6">
-        <button type="button" onClick={showHome ? onHome : undefined} className="flex items-baseline gap-2">
-          <span className="font-display text-[21px] tracking-tight text-ink">Vibe</span>
+        <button type="button" onClick={showHome ? onHome : undefined} className="flex items-baseline gap-2.5">
+          <span className="font-display text-[22px] tracking-tight text-ink">Vibe</span>
           <span className="hidden text-[11.5px] text-ink-faint sm:inline">Shop by intent</span>
         </button>
         <div className="flex items-center gap-1">
+          {offerCount ? (
+            <button
+              type="button"
+              onClick={onOpenOffers}
+              className="flex items-center gap-1.5 rounded-pill px-3 py-2 text-[13px] text-gold-deep transition-colors hover:bg-gold-soft"
+            >
+              🎁 Offers
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1.5 text-[11px] font-semibold text-paper">
+                {offerCount}
+              </span>
+            </button>
+          ) : null}
           <a href="/admin" className="rounded-pill px-3 py-2 text-[13px] text-ink-mute transition-colors hover:bg-paper-sink hover:text-ink">
             Admin
           </a>

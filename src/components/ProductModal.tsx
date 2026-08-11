@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatINR, trackEvent } from '@/lib/client/api';
+import { effectivePriceOf, formatINR, trackEvent } from '@/lib/client/api';
 import type { PriceSnapshot, Product } from '@/lib/types';
+import { BuyingOptions } from './BuyingOptions';
+import { CouponCode, offerHeadline, ProviderTag } from './offers';
 import {
   AvailabilityNote,
   HeartIcon,
@@ -61,6 +63,8 @@ export function ProductModal({
 
   const priceChange = history && history.length > 1 ? history[0].price - product.price : 0;
   const images = product.images.length ? product.images : [];
+  const { price: effective, saving, sourceLabel: bestSource } = effectivePriceOf(product);
+  const bestOffer = product.buyingOptions?.find((o) => o.isBest)?.bestOffer ?? product.appliedOffers?.[0];
 
   return (
     <div
@@ -130,6 +134,25 @@ export function ProductModal({
 
             <div className="space-y-2">
               <PriceBlock product={product} large />
+
+              {saving > 0 && bestOffer ? (
+                <div className="rounded-xl border border-gold-line bg-gold-soft/70 px-3.5 py-3">
+                  <ProviderTag offer={bestOffer.offer} />
+                  <p className="mt-1 text-[14px] text-ink">
+                    <span className="font-semibold">{offerHeadline(bestOffer.offer)}</span> — you pay{' '}
+                    <span className="font-semibold tabular-nums">{formatINR(effective)}</span> at {bestSource}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <CouponCode offer={bestOffer.offer} source={product.source} />
+                    {bestOffer.offer.minimumOrderValue ? (
+                      <span className="text-[11.5px] text-ink-mute">
+                        Minimum order {formatINR(bestOffer.offer.minimumOrderValue)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <AvailabilityNote product={product} />
                 <PriceFreshness product={product} />
@@ -207,22 +230,6 @@ export function ProductModal({
               </div>
             ) : null}
 
-            {product.alsoAvailableAt?.length ? (
-              <div>
-                <p className="vibe-label mb-1.5">Also available at</p>
-                <ul className="space-y-1">
-                  {product.alsoAvailableAt.map((alt) => (
-                    <li key={alt.productUrl} className="flex items-center justify-between text-[13px]">
-                      <a href={alt.productUrl} target="_blank" rel="noopener noreferrer nofollow sponsored" className="text-ink-soft underline-offset-2 hover:underline">
-                        {alt.sourceLabel}
-                      </a>
-                      <span className="tabular-nums text-ink">{formatINR(alt.price)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-
             <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-paper-line bg-paper px-5 py-4 sm:static sm:mx-0 sm:border-0 sm:p-0">
               <a
                 href={merchantUrl}
@@ -260,6 +267,12 @@ export function ProductModal({
             </p>
           </div>
         </div>
+
+        {product.buyingOptions?.length ? (
+          <div className="border-t border-paper-line px-5 py-6 sm:px-7">
+            <BuyingOptions options={product.buyingOptions} searchId={searchId} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

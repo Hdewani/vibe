@@ -8,7 +8,10 @@ import { scoreProduct } from './rank/score';
 import { applySponsoredPlacement, tagSponsored } from './rank/sponsored';
 import { trustScore } from './rank/trust';
 import { activeSources, inactiveSources } from './sources/registry';
-import { recordSearch, recordSnapshot } from './store';
+import { getOfferState, listOffers, recordSearch, recordSnapshot } from './store';
+import { buildBuyingOptions } from './buying';
+import { offersForProduct, selectOffer } from './offers/select';
+import { applyOffer } from './offers/eligibility';
 import type {
   Outfit,
   PipelineEvent,
@@ -147,8 +150,48 @@ export async function* runSearch(input: SearchInput): AsyncGenerator<PipelineEve
   }));
   scored.sort((a, b) => (b.match?.score ?? 0) - (a.match?.score ?? 0));
 
-  const tagged = tagSponsored(scored);
+  // 6b. Offers & buying options -------------------------------------------
+  //
+  // Runs AFTER ranking, deliberately. The product principle is
+  // Intent → Products → Compare → Decision → Offer: promotions help the shopper
+  // get the best price on the right product, they never decide which product
+  // is the right one. Nothing below touches `match.score`.
+  const [allOffers, offerState] = await Promise.all([listOffers(), getOfferState(input.userId)]);
+
+  const withCommerce = scored.map((p) => {
+    const productOffers = offersForProduct(allOffers, {
+      price: p.price,
+      source: p.source,
+      brand: p.brand,
+      category: p.category ?? p.slot,
+      slot: p.slot,
+      id: p.id,
+    }, offerState);
+
+    const applied = productOffers.map((o) =>
+      applyOffer(o, p.price, {
+        user: offerState,
+        price: p.price,
+        source: p.source,
+        brand: p.brand,
+        category: p.category ?? p.slot,
+        productId: p.id,
+      }),
+    );
+
+    return {
+      ...p,
+      appliedOffers: applied.length ? applied : undefined,
+      buyingOptions: buildBuyingOptions(p, allOffers, offerState),
+    };
+  });
+
+  const tagged = tagSponsored(withCommerce);
   const display = applySponsoredPlacement(tagged, input.organicOnly ?? false);
+
+  // Contextual promotion for this search — chosen from the parsed intent.
+  const contextualOffer = selectOffer(allOffers, { user: offerState, intent, slot: 'results' });
+  yield { type: 'offer', offer: contextualOffer };
 
   // 7. Outfits --------------------------------------------------------------
   const organicRanked = tagged.filter((p) => p.listing !== 'SPONSORED');

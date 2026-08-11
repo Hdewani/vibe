@@ -11,10 +11,11 @@
   html {
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
   }
   body {
     @apply bg-paper-warm text-ink font-sans antialiased;
-    font-feature-settings: 'kern' 1, 'liga' 1;
+    font-feature-settings: 'kern' 1, 'liga' 1, 'ss01' 1;
   }
   ::selection {
     background: theme('colors.accent.soft');
@@ -22,7 +23,11 @@
   :focus-visible {
     outline: 2px solid theme('colors.accent.DEFAULT');
     outline-offset: 2px;
-    border-radius: 6px;
+    border-radius: 8px;
+  }
+  /* Tabular figures everywhere prices appear keeps columns aligned. */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -31,23 +36,51 @@
     @apply rounded-card bg-paper border border-paper-line shadow-card transition-all duration-300;
   }
   .vibe-card-hover {
-    @apply hover:shadow-lift hover:-translate-y-0.5;
+    @apply hover:shadow-lift hover:-translate-y-[3px];
   }
   .vibe-chip {
     @apply inline-flex items-center gap-1.5 rounded-pill border border-paper-line bg-paper px-3.5 py-2
-           text-[13px] font-medium text-ink-soft transition-colors hover:border-ink/25 hover:text-ink;
+           text-[13px] font-medium text-ink-soft transition-all duration-200
+           hover:border-ink/25 hover:text-ink hover:shadow-card active:scale-[0.98];
   }
   .vibe-label {
-    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-mute;
+    @apply text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-mute;
+  }
+  .vibe-rule {
+    @apply h-px w-full bg-gradient-to-r from-transparent via-paper-line to-transparent;
+  }
+  .vibe-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-pill bg-ink px-5 py-2.5 text-[14px]
+           font-medium text-paper transition-all duration-200
+           hover:bg-accent-deep active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-ink/20;
+  }
+  .vibe-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-pill border border-ink/15 px-4 py-2
+           text-[13px] font-medium text-ink transition-all duration-200
+           hover:border-ink/40 hover:bg-paper-sink active:scale-[0.98];
   }
   .vibe-skeleton {
-    background: linear-gradient(90deg, #f0eeea 0%, #f7f5f2 40%, #f0eeea 80%);
+    background: linear-gradient(90deg, #f1efeb 0%, #f8f6f3 40%, #f1efeb 80%);
     background-size: 500px 100%;
     @apply animate-shimmer;
   }
+  /* Premium promotional surface — warm, not shouty. */
+  .offer-surface {
+    @apply relative overflow-hidden rounded-xl2 border border-gold-line bg-offer-sheen shadow-card;
+  }
+  .offer-surface::after {
+    content: '';
+    @apply pointer-events-none absolute inset-y-0 w-24 skew-x-[-18deg] bg-white/45 animate-sheen;
+  }
+  .coupon-code {
+    @apply inline-flex items-center gap-2 rounded-lg border border-dashed border-gold-line bg-paper/70
+           px-3 py-1.5 font-mono text-[13px] font-bold tracking-[0.12em] text-gold-deep;
+  }
+  .table-cell {
+    @apply px-3 py-3 text-[13px] align-middle;
+  }
 }
 
-/* Hide scrollbars on horizontal rails without losing scrollability. */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -63,5 +96,8 @@
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+  }
+  .offer-surface::after {
+    display: none;
   }
 }

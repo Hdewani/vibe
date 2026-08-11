@@ -74,12 +74,19 @@ export function dedupeProducts(products: Product[]): Product[] {
       .filter((p) => p.productUrl !== winner.productUrl)
       .map((p) => ({ sourceLabel: p.sourceLabel, price: p.price, productUrl: p.affiliateUrl ?? p.productUrl }));
 
+    const otherProducts = candidates.filter((p) => p.productUrl !== winner.productUrl);
+
     out.push({
       ...winner,
       // Carry over the richest slot/spec info from the group.
       slot: winner.slot ?? candidates.find((c) => c.slot)?.slot,
       foundForSpec: winner.foundForSpec ?? candidates.find((c) => c.foundForSpec)?.foundForSpec,
+      // Prefer any delivery/return facts published by ANY of the listings —
+      // still only real data, just pooled across the merchants that shared it.
+      deliveryEstimate: winner.deliveryEstimate ?? candidates.find((c) => c.deliveryEstimate)?.deliveryEstimate,
+      returnPolicy: winner.returnPolicy ?? candidates.find((c) => c.returnPolicy)?.returnPolicy,
       alsoAvailableAt: others.length ? others : undefined,
+      alsoAvailableAtProducts: otherProducts.length ? otherProducts : undefined,
     });
   }
   return out;

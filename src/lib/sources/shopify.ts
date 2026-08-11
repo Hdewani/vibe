@@ -105,6 +105,39 @@ function inferColors(p: ShopifyProduct): string[] {
 
 const SIZE_OPTION_NAMES = ['size', 'sizes'];
 
+/**
+ * Many Shopify merchants encode fulfilment facts in product tags, e.g.
+ * `__delivery-in:5` or `returnable:yes`. Where they do, that is real,
+ * first-party merchant data and worth surfacing in the buy-comparison.
+ * Where they don't, we return undefined and the UI says "Not published"
+ * rather than inventing a delivery promise.
+ */
+function fulfilmentFromTags(tags: string[]): { deliveryEstimate?: string; returnPolicy?: string } {
+  let deliveryEstimate: string | undefined;
+  let returnPolicy: string | undefined;
+
+  for (const raw of tags) {
+    const tag = raw.toLowerCase().trim();
+
+    const days = tag.match(/^_*delivery[-_ ]?(?:in|days?)[:\-_ ](\d{1,2})$/);
+    if (days) deliveryEstimate = `Ships in ~${days[1]} day${days[1] === '1' ? '' : 's'}`;
+
+    if (/^_*(express|next[-_ ]day)[-_ ]?(delivery|shipping)$/.test(tag)) deliveryEstimate = 'Express delivery';
+    if (/^_*same[-_ ]day[-_ ]?(delivery|shipping)$/.test(tag)) deliveryEstimate = 'Same-day delivery';
+
+    const returnable = tag.match(/^returnable[:\-_ ](yes|no|true|false)$/);
+    if (returnable) {
+      returnPolicy = ['yes', 'true'].includes(returnable[1]) ? 'Returns accepted' : 'No returns';
+    }
+    const window = tag.match(/^_*return[s]?[-_ ]?(?:window|in|within)[:\-_ ](\d{1,2})$/);
+    if (window) returnPolicy = `${window[1]}-day returns`;
+    if (/^_*(no[-_ ]returns?|final[-_ ]sale|non[-_ ]returnable)$/.test(tag)) returnPolicy = 'No returns';
+    if (/^_*free[-_ ]returns?$/.test(tag)) returnPolicy = 'Free returns';
+  }
+
+  return { deliveryEstimate, returnPolicy };
+}
+
 function normalizeShopifyProduct(p: ShopifyProduct, brand: BrandEntry, origin: DataOrigin): Product | null {
   const variants = p.variants ?? [];
   const prices = variants.map((v) => toNumber(v.price)).filter((n): n is number => n !== undefined && n > 0);
@@ -137,6 +170,7 @@ function normalizeShopifyProduct(p: ShopifyProduct, brand: BrandEntry, origin: D
   const tags = Array.isArray(p.tags) ? p.tags : typeof p.tags === 'string' ? p.tags.split(',').map((t) => t.trim()) : [];
   const images = unique((p.images ?? []).map((i) => i.src).filter(Boolean)).slice(0, 6);
   const description = excerpt(stripHtml(p.body_html), 300);
+  const fulfilment = fulfilmentFromTags(tags);
 
   return {
     id: `shopify_d2c:${brand.id}:${p.id}`,
@@ -160,6 +194,8 @@ function normalizeShopifyProduct(p: ShopifyProduct, brand: BrandEntry, origin: D
     description: description || undefined,
     tags: tags.slice(0, 25),
     shippingInfo: undefined,
+    deliveryEstimate: fulfilment.deliveryEstimate,
+    returnPolicy: fulfilment.returnPolicy,
     lastCheckedAt: nowIso(),
     dataOrigin: origin,
     listing: 'ORGANIC',
@@ -386,4 +422,4 @@ export async function probeBrand(brand: BrandEntry): Promise<{
   return { brand, suggest, feed, sampleTitle, samplePrice, error };
 }
 
-export const __test = { normalizeShopifyProduct, normalizeSuggestProduct, matchCatalog, toNumber };
+export const __test = { normalizeShopifyProduct, normalizeSuggestProduct, matchCatalog, toNumber, fulfilmentFromTags };

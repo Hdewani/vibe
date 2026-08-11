@@ -27,7 +27,7 @@ storefront endpoints.
 ```bash
 npm run check:sources   # probe every storefront and search provider, live
 npm run e2e:live        # full end-to-end run against real sources, with assertions
-npm test                # 89 unit/integration tests (network stubbed)
+npm test                # 120 unit/integration tests (network stubbed)
 npm run typecheck       # tsc --noEmit
 npm run build           # production build
 ```
@@ -187,6 +187,77 @@ Weights live in `src/lib/config.ts` and are overridable per request — a refine
 
 ---
 
+## Where should I actually buy this?
+
+Deduplication finds the same item at several merchants; the buy-comparison turns that
+into a decision.
+
+| Store | Price | Offer | You pay | Delivery | Returns | Trust | Vibe |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 🏆 Brand site | ₹2,299 | −₹300 `YOURVIBE` | **₹1,999** | Ships in ~5 days | 7-day returns | 8.4 | 88% |
+| Myntra | ₹2,199 | — | ₹2,199 | Not published | Not published | 9.1 | 92% |
+
+Vibe then explains the pick: *"Listed at ₹2,299, but the verified YOURVIBE promotion brings
+it to ₹1,999, stock confirmed by the merchant, returns: 7-day returns."*
+
+Delivery and returns come from real merchant data where it exists — many Shopify stores
+publish it in product tags (`__delivery-in:5`, `returnable:yes`), which `src/lib/sources/shopify.ts`
+parses. Where a merchant publishes nothing, the cell reads **"Not published"**. A table full
+of confident-looking guesses would be worse than no table.
+
+The best option is not simply the cheapest: an out-of-stock listing is never recommended, and
+a marginally cheaper low-trust source loses to a reliable one.
+
+## Offers & promotions
+
+A full promotion system that helps shoppers get a better price without turning Vibe into a
+coupon site. The hierarchy is enforced in the pipeline order itself:
+**Intent → Products → Compare → Decision → Offer.** Offer resolution runs *after* ranking and
+cannot touch `match.score`.
+
+**Supported types:** flat discount, percentage, first-order, minimum-order, category, brand,
+free shipping, bank/card offer.
+
+**The eligibility engine** (`src/lib/offers/eligibility.ts`) checks each rule separately and
+returns a specific reason on failure — active state, validity window, audience, per-user
+limit, merchant, brand, category, product, exclusions, minimum order. A coupon is never
+blanket-applied.
+
+**Surfaces:** homepage banner, results strip, product-card badge, product modal, buy-comparison
+row, wishlist ("you can save ₹300 with YOURVIBE"), compare table, offers drawer.
+
+**Personalisation** picks one offer per surface from user state and parsed intent — a new
+shopper sees the welcome offer, a beauty search surfaces the beauty campaign, and an
+irrelevant coupon shows nothing at all.
+
+**Admin** (`/admin`) creates, edits, activates and deactivates campaigns: code, discount,
+caps, minimum order, merchants, brands, categories, dates, terms, landing URL, audience,
+sponsored flag. Funnel metrics per campaign: impressions, code copies, merchant clicks.
+
+Honesty rules specific to offers:
+
+- **Disclosure is mandatory.** Every offer declares `provider` — Vibe, merchant, bank or
+  affiliate — and the UI labels it. A merchant discount is never shown as Vibe-funded.
+- **No fake fields.** Missing minimum order or expiry renders nothing, never "no minimum".
+- **No fake urgency.** "Ends tomorrow" appears only when a real expiry is within 48 hours.
+  There are no countdown timers.
+- **Offers are not stacked.** Real coupons rarely combine, so Vibe applies the single best one.
+- **Unverified merchant coupons are inactive by default.** `EXAMPLE_UNVERIFIED_OFFERS` ships
+  switched off, because Vibe has no merchant agreements in this MVP. Vibe will not claim
+  "use YOURVIBE at Myntra" until an operator configures and verifies it.
+- **Incomputable values stay incomputable.** Free shipping and uncapped bank offers produce
+  no rupee figure; the effective price is marked "approx." rather than invented.
+- **Redemptions are only counted when confirmed** by an integration. Otherwise the dashboard
+  says "not tracked".
+- **Sponsored offers are labelled** and cannot lift a product's ranking.
+
+## Compare
+
+Select up to four products from the results grid; a tray docks at the bottom. The comparison
+grid covers listed price, offer, effective price, Vibe Match, trust, delivery, returns,
+availability and sizes in stock, then names a **Vibe Pick** — highest match, with effective
+price breaking near-ties — and explains the choice. Sponsorship is not an input.
+
 ## Honesty rules, enforced in code
 
 These are not guidelines; they are properties the test suite asserts.
@@ -240,6 +311,7 @@ src/
     api/refine/route.ts         conversational refinement
     api/wishlist|profile|sources|track|admin/stats
   components/                   SearchBox, ProductCard, OutfitCard, ProductModal,
+                                BuyingOptions, Compare, offers, AdminOffers,
                                 ResultsChrome, Onboarding, WishlistDrawer, atoms
   lib/
     intent/                     lexicon, heuristic parser, slot planner, LLM refinement
@@ -247,13 +319,15 @@ src/
     search/providers/           serper, serpapi, tavily, exa
     normalize/                  classify, dedupe
     rank/                       score, trust, sponsored
+    offers/                     types, catalog, eligibility engine, personalisation
+    buying.ts                   buy-comparison + multi-product comparison
     outfit/compose.ts           budget-constrained look assembly
     pipeline.ts                 the orchestrator
     store/                      JSON persistence (Prisma-shaped interface)
 prisma/schema.prisma            production PostgreSQL schema
 scripts/check-sources.ts        live source health probe
 scripts/live-e2e.ts             live acceptance-criteria run
-tests/                          89 tests
+tests/                          120 tests
 ```
 
 ---
@@ -311,4 +385,3 @@ by Redis with no call-site changes.
   scheduled background jobs and email/push delivery are not built.
 - **SEO landing pages** (`/shopping/women`, `/occasion/diwali`, …) are not built — the brief
   ranks the conversational experience first, and it is.
-# vibe

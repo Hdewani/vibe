@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { formatINR, refreshWishlistPrices } from '@/lib/client/api';
+import { effectivePriceOf, formatINR, refreshWishlistPrices, trackOffer } from '@/lib/client/api';
 import type { Product, WishlistEntry } from '@/lib/types';
 import { AvailabilityNote, ProductImage } from './atoms';
+import { CouponCode } from './offers';
 
 type Entry = WishlistEntry & { history?: unknown[] };
 
@@ -69,6 +70,8 @@ export function WishlistDrawer({
             <ul className="divide-y divide-paper-line">
               {entries.map((entry) => {
                 const drop = entry.priceWhenAdded - entry.product.price;
+                const { price: effective, saving, sourceLabel } = effectivePriceOf(entry.product);
+                const offer = entry.product.buyingOptions?.find((o) => o.isBest)?.bestOffer ?? entry.product.appliedOffers?.[0];
                 return (
                   <li key={entry.id} className="flex gap-3 p-4">
                     <button type="button" onClick={() => onOpenProduct(entry.product)} className="shrink-0 overflow-hidden rounded-xl bg-paper-sink">
@@ -86,14 +89,30 @@ export function WishlistDrawer({
                         </p>
                       ) : null}
                       <AvailabilityNote product={entry.product} />
+
+                      {saving > 0 && offer ? (
+                        <div className="mt-1.5 rounded-lg border border-gold-line bg-gold-soft/70 px-2.5 py-2">
+                          <p className="text-[12px] leading-snug text-ink">
+                            🎉 You can save <span className="font-semibold">{formatINR(saving)}</span> —{' '}
+                            <span className="font-semibold tabular-nums">{formatINR(effective)}</span> effective at {sourceLabel}
+                          </p>
+                          <div className="mt-1.5">
+                            <CouponCode offer={offer.offer} source="wishlist" />
+                          </div>
+                        </div>
+                      ) : null}
+
                       <div className="flex gap-3 pt-1">
                         <a
                           href={entry.product.affiliateUrl ?? entry.product.productUrl}
                           target="_blank"
                           rel="noopener noreferrer nofollow sponsored"
+                          onClick={() => {
+                            if (offer) trackOffer('offer_merchant_click', offer.offer.id, 'wishlist');
+                          }}
                           className="text-[12.5px] font-medium text-ink underline-offset-2 hover:underline"
                         >
-                          Shop at {entry.product.sourceLabel}
+                          {offer ? `Shop with ${offer.offer.code ?? 'offer'}` : `Shop at ${entry.product.sourceLabel}`}
                         </a>
                         <button type="button" onClick={() => onRemove(entry.product.id)} className="text-[12.5px] text-ink-mute hover:text-ink">
                           Remove

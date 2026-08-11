@@ -8,6 +8,8 @@ import type {
   UserProfile,
   WishlistEntry,
 } from '../types';
+import type { Offer, UserOfferState } from '../offers/types';
+import { defaultOffers } from '../offers/catalog';
 import { nowIso, slugId } from '../util';
 
 // ---------------------------------------------------------------------------
@@ -21,17 +23,28 @@ import { nowIso, slugId } from '../util';
 
 const DATA_DIR = path.join(process.cwd(), '.data');
 
+/** Per-user promotional state — drives first-order eligibility. */
+type OfferState = {
+  userId: string;
+  firstOrderOfferRedeemed: boolean;
+  firstOrderOfferRedeemedAt?: string;
+  redemptions: Record<string, number>;
+  firstSeenAt: string;
+};
+
 type Collections = {
   profiles: UserProfile[];
   wishlist: WishlistEntry[];
   searches: SearchHistoryEntry[];
   snapshots: PriceSnapshot[];
   events: AnalyticsEvent[];
+  offers: Offer[];
+  offerStates: OfferState[];
 };
 
-const DEFAULTS: Collections = { profiles: [], wishlist: [], searches: [], snapshots: [], events: [] };
+const DEFAULTS: Collections = { profiles: [], wishlist: [], searches: [], snapshots: [], events: [], offers: [], offerStates: [] };
 
-const memory: Collections = { profiles: [], wishlist: [], searches: [], snapshots: [], events: [] };
+const memory: Collections = { profiles: [], wishlist: [], searches: [], snapshots: [], events: [], offers: [], offerStates: [] };
 let loaded = false;
 let writeQueue: Promise<void> = Promise.resolve();
 
@@ -56,6 +69,12 @@ async function load() {
     }
   } catch {
     /* read-only filesystem — stay in memory */
+  }
+  // Seed Vibe's own campaigns on first run so the promotion system is live
+  // out of the box. Admin edits persist and are never overwritten.
+  if (!memory.offers.length) {
+    memory.offers = defaultOffers();
+    persist('offers');
   }
 }
 
@@ -223,8 +242,78 @@ export async function listEvents(limit = 2000): Promise<AnalyticsEvent[]> {
   return memory.events.slice(-limit);
 }
 
+// --- Offers -------------------------------------------------------------------
+
+export async function listOffers(includeInactive = false): Promise<Offer[]> {
+  await load();
+  return memory.offers.filter((o) => includeInactive || o.isActive);
+}
+
+export async function getOffer(id: string): Promise<Offer | null> {
+  await load();
+  return memory.offers.find((o) => o.id === id) ?? null;
+}
+
+export async function upsertOffer(offer: Offer): Promise<Offer> {
+  await load();
+  const next: Offer = { ...offer, updatedAt: nowIso(), createdAt: offer.createdAt ?? nowIso() };
+  const i = memory.offers.findIndex((o) => o.id === offer.id);
+  if (i >= 0) memory.offers[i] = next;
+  else memory.offers.push(next);
+  persist('offers');
+  return next;
+}
+
+export async function deleteOffer(id: string): Promise<void> {
+  await load();
+  const i = memory.offers.findIndex((o) => o.id === id);
+  if (i >= 0) {
+    memory.offers.splice(i, 1);
+    persist('offers');
+  }
+}
+
+/**
+ * Per-user promotional state.
+ *
+ * "New user" is derived from real behaviour — no recorded searches and no
+ * redemptions — rather than a flag we set optimistically.
+ */
+export async function getOfferState(userId: string): Promise<UserOfferState> {
+  await load();
+  let state = memory.offerStates.find((s) => s.userId === userId);
+  if (!state) {
+    state = { userId, firstOrderOfferRedeemed: false, redemptions: {}, firstSeenAt: nowIso() };
+    memory.offerStates.push(state);
+    persist('offerStates');
+  }
+  const priorSearches = memory.searches.filter((s) => s.userId === userId).length;
+  return {
+    userId,
+    isNewUser: !state.firstOrderOfferRedeemed && priorSearches <= 1,
+    firstOrderOfferRedeemed: state.firstOrderOfferRedeemed,
+    firstOrderOfferRedeemedAt: state.firstOrderOfferRedeemedAt,
+    redemptions: { ...state.redemptions },
+  };
+}
+
+export async function recordRedemption(userId: string, offerId: string, isFirstOrder: boolean): Promise<void> {
+  await load();
+  let state = memory.offerStates.find((s) => s.userId === userId);
+  if (!state) {
+    state = { userId, firstOrderOfferRedeemed: false, redemptions: {}, firstSeenAt: nowIso() };
+    memory.offerStates.push(state);
+  }
+  state.redemptions[offerId] = (state.redemptions[offerId] ?? 0) + 1;
+  if (isFirstOrder) {
+    state.firstOrderOfferRedeemed = true;
+    state.firstOrderOfferRedeemedAt = nowIso();
+  }
+  persist('offerStates');
+}
+
 /** Test helper. */
 export function __reset() {
-  Object.assign(memory, { profiles: [], wishlist: [], searches: [], snapshots: [], events: [] });
+  Object.assign(memory, { profiles: [], wishlist: [], searches: [], snapshots: [], events: [], offers: defaultOffers(), offerStates: [] });
   loaded = true;
 }

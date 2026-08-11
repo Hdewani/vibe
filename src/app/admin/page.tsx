@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { AdminOffers } from '@/components/AdminOffers';
+import type { CampaignMetrics } from '@/lib/offers/types';
 
 type Stats = {
+  campaigns: CampaignMetrics[];
+  offerFunnel: { impressions: number; codeCopies: number; merchantClicks: number; comparisons: number };
   searchVolume: number;
   avgLatencyMs: number | null;
   searchesByCategory: { label: string; count: number }[];
@@ -137,7 +141,22 @@ export default function AdminPage() {
             />
           </section>
 
-          <section className="mt-6">
+          <section className="mt-8">
+            <h2 className="mb-3 font-display text-[22px] text-ink">Promotion funnel</h2>
+            <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Stat label="Offer impressions" value={String(stats.offerFunnel.impressions)} />
+              <Stat label="Codes copied" value={String(stats.offerFunnel.codeCopies)} />
+              <Stat label="Merchant clicks from offers" value={String(stats.offerFunnel.merchantClicks)} />
+              <Stat label="Comparisons opened" value={String(stats.offerFunnel.comparisons)} />
+            </div>
+            <p className="mb-6 text-[12px] leading-relaxed text-ink-faint">
+              Redemption and revenue attribution require an affiliate postback or merchant integration. Until one is
+              connected, those figures read &ldquo;not tracked&rdquo; rather than showing an estimate.
+            </p>
+            <AdminOffers campaigns={stats.campaigns ?? []} />
+          </section>
+
+          <section className="mt-8">
             <h2 className="mb-3 font-display text-[22px] text-ink">Source performance</h2>
             <div className="vibe-card overflow-x-auto">
               <table className="w-full text-[13.5px]">

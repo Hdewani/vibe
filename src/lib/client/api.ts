@@ -1,6 +1,7 @@
 'use client';
 
-import type { PipelineEvent, Product, UserProfile, WishlistEntry } from '../types';
+import type { ComparisonResult, PipelineEvent, Product, ShoppingIntent, UserProfile, WishlistEntry } from '../types';
+import type { Offer } from '../offers/types';
 
 // ---------------------------------------------------------------------------
 // Browser-side API helpers. No secrets ever reach this file — every upstream
@@ -136,8 +137,62 @@ export function trackEvent(type: string, payload: Record<string, unknown> = {}, 
   }).catch(() => undefined);
 }
 
+/** Campaign funnel events: impression, code copy, merchant click. */
+export function trackOffer(type: string, offerId: string, source?: string) {
+  void fetch('/api/offers/track', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, offerId, source, userId: getUserId() }),
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
+export type DecoratedOfferPayload = Offer & { providerLabel?: string; expiryLabel?: string | null; urgent?: boolean };
+
+export async function fetchOffers(slot = 'homepage'): Promise<{
+  featured: DecoratedOfferPayload | null;
+  available: DecoratedOfferPayload[];
+  user: { isNewUser: boolean; firstOrderOfferRedeemed: boolean };
+}> {
+  const res = await fetch(`/api/offers?slot=${encodeURIComponent(slot)}&userId=${encodeURIComponent(getUserId())}`);
+  if (!res.ok) return { featured: null, available: [], user: { isNewUser: true, firstOrderOfferRedeemed: false } };
+  return res.json();
+}
+
+/** Re-picks the most relevant offer once we know the shopper's intent. */
+export async function fetchContextualOffer(intent: ShoppingIntent, slot = 'results'): Promise<DecoratedOfferPayload | null> {
+  const res = await fetch('/api/offers', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent, slot, userId: getUserId() }),
+  });
+  if (!res.ok) return null;
+  return (await res.json()).featured ?? null;
+}
+
+export async function postCompare(products: Product[]): Promise<ComparisonResult> {
+  const res = await fetch('/api/compare', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ products, userId: getUserId() }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Comparison failed');
+  return res.json();
+}
+
 export function formatINR(n: number): string {
   return '₹' + Math.round(n).toLocaleString('en-IN');
+}
+
+/** Best price the shopper can actually reach, after verified offers. */
+export function effectivePriceOf(product: Product): { price: number; saving: number; sourceLabel: string } {
+  const best = product.buyingOptions?.find((o) => o.isBest) ?? product.buyingOptions?.[0];
+  if (!best) return { price: product.price, saving: 0, sourceLabel: product.sourceLabel };
+  return {
+    price: best.effectivePrice,
+    saving: Math.max(0, product.price - best.effectivePrice),
+    sourceLabel: best.sourceLabel,
+  };
 }
 
 export function timeAgo(iso: string): string {

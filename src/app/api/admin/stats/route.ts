@@ -1,4 +1,5 @@
-import { listEvents, listSearches } from '@/lib/store';
+import { listEvents, listOffers, listSearches } from '@/lib/store';
+import type { CampaignMetrics } from '@/lib/offers/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,11 @@ function topN(counts: Map<string, number>, n = 8) {
  * numbers. Empty sections mean "no data yet", and the UI says so.
  */
 export async function GET() {
-  const [searches, events] = await Promise.all([listSearches(undefined, 500), listEvents(5000)]);
+  const [searches, events, offers] = await Promise.all([
+    listSearches(undefined, 500),
+    listEvents(5000),
+    listOffers(true),
+  ]);
 
   const byCategory = new Map<string, number>();
   const byOccasion = new Map<string, number>();
@@ -58,7 +63,35 @@ export async function GET() {
     else organicClicks += 1;
   }
 
+  // --- Campaign funnel -----------------------------------------------------
+  // Impressions, copies and merchant clicks are directly observed. Redemption
+  // is only counted when a caller confirmed it, so `redemptions` stays null
+  // rather than showing an invented figure.
+  const campaigns: CampaignMetrics[] = offers.map((offer) => {
+    const forOffer = events.filter((e) => e.payload.offerId === offer.id);
+    const impressions = forOffer.filter((e) => e.type === 'offer_impression').length;
+    const codeCopies = forOffer.filter((e) => e.type === 'offer_code_copied').length;
+    const merchantClicks = forOffer.filter((e) => e.type === 'offer_merchant_click').length;
+    const redemptionEvents = forOffer.filter((e) => e.type === 'offer_redeemed').length;
+    return {
+      campaign: offer.campaign ?? offer.title,
+      code: offer.code,
+      impressions,
+      codeCopies,
+      merchantClicks,
+      redemptions: redemptionEvents > 0 ? redemptionEvents : null,
+      conversionRate: impressions > 0 ? merchantClicks / impressions : null,
+    };
+  });
+
   return Response.json({
+    campaigns,
+    offerFunnel: {
+      impressions: events.filter((e) => e.type === 'offer_impression').length,
+      codeCopies: events.filter((e) => e.type === 'offer_code_copied').length,
+      merchantClicks: events.filter((e) => e.type === 'offer_merchant_click').length,
+      comparisons: events.filter((e) => e.type === 'compare_opened').length,
+    },
     searchVolume: searches.length,
     avgLatencyMs: searches.length ? Math.round(latencyTotal / searches.length) : null,
     searchesByCategory: topN(byCategory),

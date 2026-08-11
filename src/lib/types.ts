@@ -55,6 +55,8 @@ export type Product = {
 
   shippingInfo?: string;
   returnPolicy?: string;
+  /** e.g. "Ships in ~5 days" — only when the merchant actually published it. */
+  deliveryEstimate?: string;
 
   description?: string;
   tags?: string[];
@@ -70,6 +72,65 @@ export type Product = {
   trust?: TrustResult;
   /** Set when merged from several sources during dedupe. */
   alsoAvailableAt?: { sourceLabel: string; price: number; productUrl: string }[];
+  /** The full duplicate listings, kept so buying options can be built from them. */
+  alsoAvailableAtProducts?: Product[];
+  /**
+   * Every place this item can be bought, with the facts needed to choose:
+   * price, delivery, returns, trust, and effective price after verified offers.
+   */
+  buyingOptions?: BuyingOption[];
+  /** Offers Vibe has verified as applicable to this product. */
+  appliedOffers?: import('./offers/types').AppliedOffer[];
+};
+
+/**
+ * One place to buy a product. The heart of "where should I actually buy this?".
+ * Every field is optional except price and link, because merchants publish
+ * wildly different amounts of information and we render what exists rather than
+ * filling gaps with plausible-sounding defaults.
+ */
+export type BuyingOption = {
+  productId: string;
+  sourceId: string;
+  sourceLabel: string;
+  productUrl: string;
+  affiliateUrl?: string;
+
+  price: number;
+  mrp?: number;
+  currency: string;
+
+  /** Only when the merchant or listing published it. */
+  deliveryEstimate?: string;
+  returnPolicy?: string;
+  availability?: Availability;
+
+  trust: TrustResult;
+  matchScore: number;
+
+  /** Best verified offer at this merchant, if any. */
+  bestOffer?: import('./offers/types').AppliedOffer;
+  /** Eligible offers with no computable rupee value, e.g. free shipping. */
+  otherOffers?: import('./offers/types').Offer[];
+
+  /** price − verified discount. Equals price when no offer applies. */
+  effectivePrice: number;
+  /** False when an offer exists but its value cannot be confirmed. */
+  effectivePriceConfirmed: boolean;
+
+  dataOrigin: DataOrigin;
+  lastCheckedAt: string;
+
+  isBest?: boolean;
+  bestReason?: string;
+};
+
+/** Result of comparing several distinct products side by side. */
+export type ComparisonResult = {
+  products: Product[];
+  rows: { label: string; values: (string | null)[]; highlight?: number }[];
+  winnerId: string | null;
+  winnerReason: string | null;
 };
 
 export type OutfitSlot =
@@ -358,7 +419,13 @@ export type AnalyticsEvent = {
     | 'search_refined'
     | 'source_clicked'
     | 'outfit_saved'
-    | 'conversion';
+    | 'conversion'
+    | 'offer_impression'
+    | 'offer_code_copied'
+    | 'offer_merchant_click'
+    | 'offer_redeemed'
+    | 'compare_opened'
+    | 'buying_options_viewed';
   at: string;
   searchId?: string;
   payload: Record<string, string | number | boolean | null>;
@@ -374,6 +441,7 @@ export type PipelineEvent =
   | { type: 'products'; products: Product[]; total: number }
   | { type: 'outfits'; outfits: Outfit[] }
   | { type: 'summary'; summary: SearchSummary }
+  | { type: 'offer'; offer: import('./offers/types').Offer | null }
   | { type: 'notice'; level: 'info' | 'warn' | 'error'; message: string }
   | { type: 'done'; searchId: string; latencyMs: number };
 
